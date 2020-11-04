@@ -34,11 +34,11 @@ Each variable in this list has a name by which it can be set on the host, a type
 
 Note:
 
-a) OWL does come with a set of common types pre-specified (eg, `OWL_FLOAT, OWL_INT3, etc); most types get simply "copied" to the device, but special rules apply to certain types like buffers and textures, which may been some "translation" from their host-side representation to actual device addresses. In the example above, we have declared the `float3 *vertices` member as a `OWL_BUFPTR`, which means that if it gets set as a `OWLBuffer` on the host, OWL will automatically write the proper address of the device-side data into the struct. Similarly, a "OWL_TEXTURES" gets written as a `OWLTexture` on the host, and on the device gets written as a `cudaTextureObject_t`.  
+a) OWL does come with a set of common types pre-specified (eg, `OWL_FLOAT`, `OWL_INT3`, etc); most types get simply "copied" to the device, but special rules apply to certain types like buffers and textures, which may been some "translation" from their host-side representation to actual device addresses. In the example above, we have declared the `float3 *vertices` member as a `OWL_BUFPTR`, which means that if it gets set as a `OWLBuffer` on the host, OWL will automatically write the proper address of the device-side data into the struct. Similarly, a "OWL_TEXTURES" gets written as a `OWLTexture` on the host, and on the device gets written as a `cudaTextureObject_t`.  
 
 b) the names you assign to variables on the host do _not_ have to exactly correspond to those on the device struct, nor do they have to be valid C/C++ identifier names; they can be any names, can even contain special characters, etc. (it is, however, highly recommended to use matching names where possible).
 
-c) there is _no_ type checking on what types you claim variables to have - if, for instance, you declare a variable as `OWL_FLOAT` even though on the device it's actually a `int`, then you'll get funny results. OWL _will_ do some type checking that what you `Set` on a variabe actually matches the type you declared it to be (eg, if you try to `owlGeomSetBuffer(...)` on a variable you declared as `OWL_FLOAT`, you'll get an error); but OWL cannot know what actual C/C++ types you use on the device.
+c) there is _no_ type checking on what types you claim variables to have - if, for instance, you declare a variable as `OWL_FLOAT` even though on the device it's actually a `int`, then you'll get funny results. OWL _will_ do some type checking that what you `Set` on a variable actually matches the type you declared it to be (eg, if you try to `owlGeomSetBuffer(...)` on a variable you declared as `OWL_FLOAT`, you'll get an error); but OWL cannot know what actual C/C++ types you use on the device.
  
 ## Declaring a Type that uses Variables
 
@@ -56,7 +56,69 @@ a) you _can_ specify the number of variables in a vardecl explicitly; or - as i'
 
 b) the `sizeof(...)` parameter above specifies the expected size of the type on the device; for geometries, ray-gens, and miss programs this is what OWL will reserve space for in the shader binding table, for launch parameters it is what OWL expects to upload into the "optixLaunchParams" variable. 
 
+## Setting Variables on the Host
 
+Once you have created an object that does have variables (eg, a `OWLParams`, a OWLRayGen`, or a `OWLGeom` created from a `OWLGeomType`), then you can set this object's members variables using the `owl<Object>Set<...>()` helpers. Eg, a `owlRayGenSet3f(...)` would set a `OWL_FLOAT3` variable on a object of type `OWLRayGen`, a `owlParamsSetBuffer(...)` would set a `OWL_BUFPTR` variable on a object of type `OWLParams`, etc.
+
+Tough _setting_ variables works exactly the same for ray-gens, geometries, params, etc, always works exactly the same way, _when_ a `owl<Type>Set()` will take effect depend on what type of object gets set: For an object of type launch params, setting a variable will automatically take effect the next time the respective launchParams is used in a `owlLaunch2D()` call:
+
+    owlParamsSet3f(lp,"camera.origin",camera.x,camera.y,camera.z);
+    ...
+    owlLaunch2D(myRayGen, launchSize.x, launchSize.y, lp);
+
+Unlike launch params, geometries, miss program, and ray-gen program live in the shader binding table (SBT), so variable changes to such objects will _only_ take effect after the SBT has been rebuilt. Remember that if you have a lot of geometries building the SBT can become expensive, so try to avoid rebuilding unless required (for frequently changing variables like, for example, camera position, frame ID, frame buffer, etc, the best solution is usually to pass these through launch params rather than through the raygen program - unlike the latter, launch params do not require an SBT rebuild!).
+
+## Accessing Variable Data on the Device
+
+Assuming you have properly delared the types and variables you want to use, have properly set their variables, and have rebuilt the SBT, you can then access the respective type's data in the respective program on the device side using OWL's `owl::getProgramDataPointer()` function:
+
+    OPTIX_CLOSEST_HIT_PROGRAM(TriMesh_ClosestHit)
+    {
+       const TriMesh *self = (const TriMesh *)owl::getProgramDataPointer();
+       int3 indices = self->indices[optixGetPrimitiveIndex()];
+       ...
+    }
+
+Alternatively, you can also use it's slightly more convenient templated C++ version as 
+
+    OPTIX_CLOSEST_HIT_PROGRAM(TriMesh_ClosestHit)
+    {
+       const TriMesh &mesh = owl::getProgramData<TriMesh>();
+       int3 indices = mesh.indices[optixGetPrimitiveIndex()];
+       ...
+    }
+
+Launch parameters (see below) do not live in the SBT, and will instead appear in the global `__constant__`-memory `optixLaunchParams` variable... but in all other aspects will behave similarly. 
 
 # Launch Parameters
 
+Before going into how launch params works in OWL, it's important to first understand how they work in OptiX 
+
+# The Concept of Launch Parameters in OptiX
+
+Launch parameters - in OptiX speak - are a way of specifying GPU "constant memory" data for a launch that is globally visible to all the programs used in the launch. Eg, let's assume you have the following skeleton code in your device code:
+
+    struct MyLaunchParams {
+       int frameID;
+       float4 *frameBuffer;
+       OptixTraversableHandle worldIAS;
+    };
+    __constant__ MyLaunchParams optixLaunchParams;
+    
+    OPTIX_RAYGEN_PROGRAM(renderFrame)() { 
+       .... optixLaunchParams.frameBuffer[...] = .... ;
+    }
+
+    OPTIX_CLOSEST_HIT_PROGRAM(TriMeshCH)() { ... }
+
+In this example, the `optixLaunchParams` will be globally visible to any of the programs that may get executed during a launch (i.e., both raygen and CH program will see it). 
+
+The value of this `optixLaunchParams` is constant for the duration of one launch, but can take different values for different launches; in particular, changing the launch params between two launches does not require rebuilding the SBT or recompiling any programs, so is very(!) lightweight way of specifying frequently changing data like camera position, frame buffer pointers, random number seeds, etc.
+
+In fact, launch params can even contain different values for different launches that are running asynchronously, and/or in parallel ... they're awesome.
+
+## Launch Params in OWL
+
+Launch params are often overlooked by novices, maybe because they're optional (you don't _have_ to use any at al if you don't want to!), and/or because it may seem more natural to pass parameters to a raygen program in the same way one'd pass them to closest-hit or any-hit programs (ie, through the SBT). They do, however, have a _lot_ of very useful properties: e.g, they can be changed without rebuilding the SBT, they can have different values during async launches, they live in constant memory (instead of global memory for SBT data), they are globally visible in all programs (without wasting registers for passing pointers to shared data), etc. 
+
+Consequently, I personally now pass virtually _every_ raygen or miss program variable through launch params; and launch params have become "prime citizens" in OWL. 
