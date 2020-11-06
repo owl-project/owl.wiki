@@ -1,5 +1,3 @@
-## What is OWL?
-
 OWL is a convenience/productivity-oriented library on top of OptiX
 7.x, and aims at making it easier to write OptiX programs by taking
 some of the more arcane arts (like knowing what a Shader Binding Table
