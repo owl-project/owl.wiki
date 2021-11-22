@@ -17,10 +17,10 @@ OWL uses variables to specify data for the following kind of objects:
 How to _declare_ the variables for these different object types is sligthly different for geometries than for raygen programs, miss programs, and launch parameters, but the basic concept is the same.
 
 Using variables - for any of these types - consists of four steps that we will outline below:
-a) declaring the device-side C++/CUDA class or struct that the program(s) operate on on the device
-b) creating an `OWLRayGen`, `OWLMissProg`, `OWLGeoType` etc on the host that describes this device-side struct, and what "Variables"/members this class .
-c) "setting" these objects' variables on the host (ie, assigning values to them)
-d) letting OWL care about getting these values to the device(s), putting them into shader binding table or optix launch parameters, etc.
+a) declaring the device-side C++/CUDA class or struct that the program(s) operate on on the device.
+b) creating an `OWLRayGen`, `OWLMissProg`, `OWLGeoType`, etc... on the host that describes this device-side struct, and what "Variables"/members this class has.
+c) "setting" these objects' variables on the host (i.e., assigning values to them).
+d) letting OWL care about getting these values to the device(s), putting them into shader binding table or optix launch parameters, etc...
 
 ## Declaring the actual C/C++ Types
 
@@ -96,13 +96,13 @@ C/C++ types you use on the device.
 Now that we know how to declare the members of a struct, we can use
 that to declare types. Eg, we can create a `OWLGeomType` for a OWL
 geometry that uses the above `TriMesh` struct as follows:
-
+```
    OWLGeomType triMeshGT = owlGeomTypeCreate(context,sizeof(TriMeshType), triMeshVars, -1);
-
+```
 Similarly, we could create a raygen program, or launch parameters, using, e.g.,
-
+```
    OWLParams launchParams = owlParamsCreate(context,sizeof(MyLaunchParams), myLaunchParamsVars, -1);
-
+```
 etc. A few notes:
 
 a) you _can_ specify the number of variables in a vardecl explicitly;
@@ -118,20 +118,20 @@ for launch parameters it is what OWL expects to upload into the
 
 ## Setting Variables on the Host
 
-Once you have created an object that does have variables (eg, a
-`OWLParams`, a OWLRayGen`, or a `OWLGeom` created from a
+Once you have created an object that does have variables (e.g., an
+`OWLParams`, an `OWLRayGen`, or an `OWLGeom` created from an
 `OWLGeomType`), then you can set this object's members variables using
-the `owl<Object>Set<...>()` helpers. Eg, a `owlRayGenSet3f(...)` would
-set a `OWL_FLOAT3` variable on a object of type `OWLRayGen`, a
-`owlParamsSetBuffer(...)` would set a `OWL_BUFPTR` variable on a
-object of type `OWLParams`, etc.
+the `owl<Object>Set<...>()` helpers. E.g., an `owlRayGenSet3f(...)` would
+set an `OWL_FLOAT3` variable on an object of type `OWLRayGen`, an
+`owlParamsSetBuffer(...)` would set an `OWL_BUFPTR` variable on an
+object of type `OWLParams`, etc...
 
-Tough _setting_ variables works exactly the same for ray-gens,
-geometries, params, etc, always works exactly the same way, _when_ a
-`owl<Type>Set()` will take effect depend on what type of object gets
-set: For an object of type launch params, setting a variable will
-automatically take effect the next time the respective launchParams is
-used in a `owlLaunch2D()` call:
+Though _setting_ variables works exactly the same for ray-gens,
+geometries, params, etc... _when_ an `owl<Type>Set()` will take
+effect depends on what type of object gets set: For an object of
+type launch params, setting a variable will automatically take
+effect the next time the respective launchParams is used in a
+`owlLaunch2D()` call:
 
     owlParamsSet3f(lp,"camera.origin",camera.x,camera.y,camera.z);
     ...
